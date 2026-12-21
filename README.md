@@ -1,82 +1,72 @@
 # BENEFIX Admin & User Portal
 
-Pixel-perfect **Next.js (App Router + TypeScript)** conversion of `admin-2026.html` — same design 1:1 (pin-point exact), restructured into real React components, prepared for **Cloudflare Pages** static deployment.
+Pixel-perfect **Next.js (App Router + TypeScript)** conversion of `admin-2026.html`, upgraded into a **real routed admin panel** wired to the **same D1 database and same backend logic** as the BENEFIX user website.
 
-## What changed vs the original HTML (design untouched)
+## What this project is
 
-| Original | This project |
+| Area | Implementation |
 |---|---|
-| Single 3,611-line HTML file | Structured React component tree (see map below) |
-| Tailwind **Play CDN** (runtime JS compiler) | Tailwind **compiled at build time** (one small CSS file — much faster) |
-| `lucide@latest` CDN + `createIcons()` | `lucide-react` (tree-shaken, only the used icons ship) |
-| Google Fonts request | Self-hosted `Plus Jakarta Sans` woff2 subsets in `public/fonts/` |
-| `innerHTML` template strings | Real JSX (React auto-escapes; `escapeHtml` no longer needed) |
-| Global `state` / `uiState` / `navStack` variables | React context store (`lib/store.tsx`) with identical behavior |
-| Brand "SafeVault BD" | **BENEFIX** (name/wordmark only — every other design token is identical) |
+| Design | 1:1 identical to admin-2026.html (pin-point same) — brand renamed to **BENEFIX** |
+| Routes | **Every page & subpage has its own URL route** (see table below) |
+| Database | **`safevault-db`** (Cloudflare D1) — the same database the user website uses |
+| Backend | The same `server/*.js` logic + `functions/api/[[route]].js`, deployed inside this project's Pages Functions |
+| Auth | Real session login (`sv_admin_session` cookie) against the backend |
+| Live data | Dashboard stats, member list, member profile (wallets, FD orders, referral levels), status & balance controls, **full Package management** |
+| Demo modules | Events, Support, Cashback, Salary, Refer commission, Withdraw settings, Deposit/Withdraw lists (localStorage demo state, same as the original HTML) — wire them to the API the same way when needed |
 
-Everything else — colors, spacing, badges, animations (`fadeSlideUp`), toasts, the cashback modal, all 19 views, the full user-impersonation portal, the localStorage persistence model, demo data and the login credentials — is the same as the original.
+## Routes
+
+| URL | Page |
+|---|---|
+| `/` | redirect → `/dashboard` or `/login` |
+| `/login` | Admin sign in |
+| `/dashboard` | Overview + 9 module controls |
+| `/package-module` | Package list (real DB) |
+| `/package-module/edit?id=new` / `?id=<id>` | Create / edit a package (both types, incl. popup photo) |
+| `/users` | Member list (real, searchable) |
+| `/users/info?id=<id>` | Member profile (wallets, FD orders, status, balance adjust) |
+| `/users/refer?id=<id>&level=1..3` | Referral level members |
+| `/users/app?id=<id>` | "View as Login" — full user app for that real member |
+| `/deposits`, `/withdrawals`, `/withdraw-settings` | Deposit / withdraw modules |
+| `/refer-commission`, `/salary`, `/salary/rank-form?id=`, `/salary/apps?type=`, `/cashback` | Salary & rewards modules |
+| `/support`, `/support/team-form?id=`, `/events`, `/events/form` | Support & events modules |
+
+## Package management (connected to the user site)
+
+Everything the user Fixed Deposit pages show comes from the database and is editable here:
+
+- **Type `fixed`** (e.g. *Learners Fixed Deposit*): name, badge, hero rate line ("2.0% Daily"), sub-line, fixed lock amount, daily profit %, terms, popup photo + note.
+- **Type `range`** (e.g. *Flexi Growth Deposit*): lock range (min → max, empty max = unlimited) and **lock-duration tiers** (7 Days … 1 Year, each with its own daily profit %). The user page shows the **highest profit % first** and asks for amount + duration; the confirmation popup includes the **term and maturity date**.
+- The **Confirm & Lock popup photo** is uploaded here (auto-downscaled client-side) and shown to users when they lock.
 
 ## Project structure
 
 ```
 benefix-admin/
-├─ app/
-│  ├─ layout.tsx            # metadata + viewport + globals.css
-│  ├─ page.tsx              # renders <AdminApp/>
-│  └─ globals.css           # Tailwind + @font-face + original custom CSS
+├─ app/                      # one real route per page/subpage (see table)
 ├─ components/
-│  ├─ AdminApp.tsx          # StoreProvider + master render router (render() parity)
-│  ├─ ui/
-│  │  ├─ TopAppBar.tsx      # sticky navy bar + back button (topAppBar())
-│  │  ├─ Badges.tsx         # StatusBadge + PaymentMethodBadge
-│  │  ├─ Toasts.tsx         # #toast-container + showToast timing (2600ms/fade 200ms)
-│  │  ├─ CashbackModal.tsx  # the ONLY modal in the app
-│  │  └─ EventBanner.tsx    # eventBannerHTML (image or gradient preset)
-│  ├─ views/                # all 18 admin views (login, dashboard, users,
-│  │  │                     # user-info, refer-level, deposits, withdrawals,
-│  │  │                     # withdraw-settings, refer-commission, salary,
-│  │  │                     # rank-form, salary-apps, cashback, support,
-│  │  │                     # team-form, events, event-form, package-module)
-│  └─ user/                 # impersonation portal: UserApp (banner, hold/suspend
-│    │                      # blocks, 4-tab dockbar) + Home/FDR/Wallet/Profile tabs
-│    └─ UserSubViews.tsx    # deposit, withdraw, refer-team, salary-rank, support, events
-├─ lib/
-│  ├─ types.ts              # all state/UI TypeScript interfaces
-│  ├─ data.ts               # STORAGE_KEY, BANNER_PRESETS, FDR_PACKAGES, initial demo data
-│  ├─ store.tsx             # context store: state + navStack + toasts + localStorage
-│  ├─ helpers.ts            # fmtBDT, referral levels, copyText, nowFormatted…
-│  └─ uiTypes.ts            # shared tab key unions
-├─ public/                  # logo + self-hosted fonts
-├─ next.config.ts           # output: "export" (static -> out/)
-├─ tailwind.config.ts       # identical theme extension as the CDN config
-└─ postcss.config.mjs
+│  ├─ PanelShell.tsx         # StoreProvider + session guard + toasts + modal
+│  ├─ ui/                    # TopAppBar, Badges, Toasts, CashbackModal, EventBanner
+│  ├─ views/                 # login, dashboard, users, user-info, packages CRUD, …
+│  └─ user/                  # impersonation portal (real member data)
+├─ lib/                      # store (router-based nav), api client, SWR hook, helpers
+├─ functions/api/[[route]].js  # Pages Function — SAME backend as the website
+├─ server/                   # app.js router, logic.js handlers, db.js, crypto.js
+├─ migrations/               # 0001_init.sql + 0002_packages_fd_admin.sql (same DB)
+├─ public/                   # logo + self-hosted Plus Jakarta Sans woff2
+├─ next.config.ts            # output: "export" (+ dev /api proxy)
+├─ tailwind.config.ts        # identical theme to the original CDN config
+└─ wrangler.toml             # binding DB → safevault-db (same database_id)
 ```
 
 ## Run & build
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run api        # local dev API on :8787 (SQLite .data/dev.db, same logic)
+npm run dev        # panel on :3000, /api/* proxied to :8787
 npm run build      # static export -> out/
 npm run typecheck
 ```
 
-Demo admin credentials (same as the original): `administrator@login.com` / `SRSBSJ#2026`.
-All data persists in `localStorage` under `benefix_admin_state_v1` ("Reset Demo Data" restores defaults).
-
-## Deploy to Cloudflare Pages
-
-```bash
-npm run build
-npx wrangler pages deploy out --project-name benefix-admin
-```
-
-Or connect the repo in the Cloudflare Pages dashboard:
-
-| Setting | Value |
-|---|---|
-| Build command | `npm run build` |
-| Build output directory | `out` |
-| Node version | 20+ |
-
-No environment variables are required — the panel is a client-side SPA.
+Default credentials (same as the original HTML — change via the `ADMIN_EMAIL` / `ADMIN_PASSWORD` environment variables in production): `administrator@login.com` / `SRSBSJ#2026`.

@@ -9,14 +9,19 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import { createInitialState, STORAGE_KEY } from "./data";
+import { routePathFor, viewForPath } from "./routes";
 import type { AppState, CashbackModal, Route, Toast, UiState, UserSubView, UserTab, ViewName } from "./types";
 
 /* =========================================================================
    STATE MANAGEMENT & PERSISTENCE (mirrors admin-2026.html)
-   - AppState (persisted to localStorage) + UiState + navStack (ephemeral)
-   - `tick` replays the fadeSlideUp view animation exactly where the original
-     called render() (not on search typing / silent saves).
+   - AppState (persisted to localStorage) + UiState (ephemeral)
+   - ROUTING: every page/subpage is a real URL route now. navigate() /
+     goBack() / resetTo() drive the Next.js router, so every view keeps its
+     original calls while gaining real, shareable URLs.
+   - `tick` replays the fadeSlideUp animation for in-place actions exactly
+     where the original called render() (route changes remount anyway).
    ========================================================================= */
 
 export const initialUi: UiState = {
@@ -63,29 +68,24 @@ export function useStore(): StoreValue {
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [state, setState] = useState<AppState>(() => createInitialState());
   const [ui, setUiState] = useState<UiState>(initialUi);
-  const [navStack, setNavStack] = useState<Route[]>([
-    { view: "admin-login", params: {} },
-  ]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [cashbackModal, setCashbackModal] = useState<CashbackModal | null>(null);
   const [tick, setTick] = useState(0);
   const toastId = useRef(0);
   const hydrated = useRef(false);
 
-  /* Load persisted state once after mount (avoids SSR hydration mismatch). */
+  /* Load persisted demo-module state once after mount (no SSR mismatch). */
   useEffect(() => {
     if (hydrated.current) return;
     hydrated.current = true;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as AppState;
-        setState(parsed);
-        setNavStack([
-          { view: parsed.isAdminLoggedIn ? "admin-dashboard" : "admin-login", params: {} },
-        ]);
+        setState(JSON.parse(raw) as AppState);
         return;
       }
     } catch {
@@ -127,28 +127,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const navigate = useCallback(
     (view: ViewName, params: Record<string, string | null> = {}) => {
       setUiState((prev) => ({ ...prev, pendingDeleteId: null }));
-      setNavStack((prev) => [...prev, { view, params }]);
-      setTick((v) => v + 1);
-      scrollTop();
+      router.push(routePathFor(view, params));
     },
-    [scrollTop]
+    [router]
   );
 
   const goBack = useCallback(() => {
     setUiState((prev) => ({ ...prev, pendingDeleteId: null }));
-    setNavStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-    setTick((v) => v + 1);
-    scrollTop();
-  }, [scrollTop]);
+    router.back();
+  }, [router]);
 
   const resetTo = useCallback(
     (view: ViewName, params: Record<string, string | null> = {}) => {
       setUiState((prev) => ({ ...prev, pendingDeleteId: null }));
-      setNavStack([{ view, params }]);
-      setTick((v) => v + 1);
-      scrollTop();
+      router.replace(routePathFor(view, params));
     },
-    [scrollTop]
+    [router]
   );
 
   const setUi = useCallback((patch: Partial<UiState>) => {
@@ -170,11 +164,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const closeCashbackModal = useCallback(() => setCashbackModal(null), []);
 
+  const route = useMemo<Route>(() => {
+    const view = viewForPath(pathname ?? "/") ?? "admin-dashboard";
+    return { view, params: {} };
+  }, [pathname]);
+
   const value = useMemo<StoreValue>(
     () => ({
       state,
       ui,
-      route: navStack[navStack.length - 1],
+      route,
       tick,
       toasts,
       cashbackModal,
@@ -189,7 +188,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       openCashbackModal,
       closeCashbackModal,
     }),
-    [state, ui, navStack, tick, toasts, cashbackModal, showToast, removeToast, rerender, navigate, goBack, resetTo, setUi, updateState, openCashbackModal, closeCashbackModal]
+    [state, ui, route, tick, toasts, cashbackModal, showToast, removeToast, rerender, navigate, goBack, resetTo, setUi, updateState, openCashbackModal, closeCashbackModal]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

@@ -17,16 +17,28 @@ import {
   Megaphone,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
 import { fmtBDT } from "@/lib/helpers";
 
-/* --- 5.2 MAIN ADMIN DASHBOARD --- */
+/* --- 5.2 MAIN ADMIN DASHBOARD — real numbers from the shared database --- */
+type Overview = {
+  ok: true;
+  users: { total: number; active: number; hold: number; suspended: number };
+  balances: { main: number; fd: number; ref: number };
+  totals: { deposit: number; withdraw: number };
+  fd: { activePlans: number; locked: number };
+  packages: number;
+};
+
 export default function AdminDashboard() {
   const { state, navigate, updateState, resetTo, showToast } = useStore();
+  const overview = useApi<Overview>("admin_overview", "/api/admin/overview");
+  const ov = overview.data;
 
-  const totalUsers = state.users.length;
-  const totalDeposit = state.users.reduce((s, u) => s + Number(u.totalDeposit || 0), 0);
-  const totalWithdraw = state.users.reduce((s, u) => s + Number(u.totalWithdrawal || 0), 0);
-  const totalActive = state.users.filter((u) => u.status === "Active").length;
+  const totalUsers = ov?.users.total ?? 0;
+  const totalDeposit = ov?.totals.deposit ?? 0;
+  const totalWithdraw = ov?.totals.withdraw ?? 0;
+  const totalActive = ov?.users.active ?? 0;
 
   const pendingDeposits = state.deposits.filter((d) => d.status === "Pending").length;
   const pendingWithdraws = state.withdrawals.filter((w) => w.status === "Pending").length;
@@ -38,7 +50,7 @@ export default function AdminDashboard() {
     { label: "User", icon: Users, color: "bg-sky-50 text-brand", view: "users-list" as const, badge: totalUsers },
     { label: "Deposit", icon: ArrowDownLeft, color: "bg-emerald-50 text-emerald-600", view: "deposits" as const, badge: pendingDeposits > 0 ? pendingDeposits : null },
     { label: "Withdraw", icon: ArrowUpRight, color: "bg-amber-50 text-amber-600", view: "withdrawals" as const, badge: pendingWithdraws > 0 ? pendingWithdraws : null },
-    { label: "Package", icon: Layers, color: "bg-indigo-50 text-indigo-600", view: "package-module" as const, badge: null },
+    { label: "Package", icon: Layers, color: "bg-indigo-50 text-indigo-600", view: "package-module" as const, badge: ov && ov.packages > 0 ? ov.packages : null },
     { label: "Refer Team", icon: GitBranch, color: "bg-violet-50 text-violet-600", view: "refer-commission" as const, badge: null },
     { label: "Salary", icon: Award, color: "bg-rose-50 text-rose-600", view: "salary-main" as const, badge: pendingSalary > 0 ? pendingSalary : null },
     { label: "Support", icon: Headphones, color: "bg-teal-50 text-teal-600", view: "support-manage" as const, badge: null },
@@ -46,7 +58,18 @@ export default function AdminDashboard() {
     { label: "Event", icon: Megaphone, color: "bg-blue-50 text-blue-700", view: "events" as const, badge: null },
   ];
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      const { api } = await import("@/lib/api");
+      await api("/admin/logout", { method: "POST" });
+    } catch {
+      /* session may already be gone */
+    }
+    try {
+      window.localStorage.removeItem("sv_admin_cache:admin_me");
+    } catch {
+      /* ignore */
+    }
     updateState((draft) => {
       draft.isAdminLoggedIn = false;
     });

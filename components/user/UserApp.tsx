@@ -15,7 +15,7 @@ import UserTabFDR from "@/components/user/UserTabFDR";
 import UserTabWallet from "@/components/user/UserTabWallet";
 import UserTabProfile from "@/components/user/UserTabProfile";
 import UserSubViews from "@/components/user/UserSubViews";
-import type { UserTab } from "@/lib/types";
+import type { UserTab, User as MemberUser } from "@/lib/types";
 
 /* =========================================================================
    USER IMPERSONATION ("VIEW AS LOGIN" — FULL USER APP EXPERIENCE)
@@ -27,9 +27,9 @@ const dockTabs: { name: UserTab; icon: React.ElementType }[] = [
   { name: "Profile", icon: User },
 ];
 
-export default function UserApp() {
+export default function UserApp({ externalUser }: { externalUser?: MemberUser }) {
   const { state, ui, setUi, goBack, rerender, showToast } = useStore();
-  const user = getUserById(state, ui.impersonateUserId ?? "");
+  const user = externalUser ?? getUserById(state, ui.impersonateUserId ?? "");
 
   if (!user) {
     return (

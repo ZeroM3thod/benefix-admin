@@ -3,28 +3,43 @@
 import { useState } from "react";
 import { ShieldCheck, Mail, Lock, ArrowRight } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { api } from "@/lib/api";
 import { createInitialState } from "@/lib/data";
 
-/* --- 5.1 ADMIN LOGIN --- */
-const ADMIN_EMAIL = "administrator@login.com";
-const ADMIN_PASSWORD = "SRSBSJ#2026";
+/* --- 5.1 ADMIN LOGIN — real session against the shared D1 backend --- */
+type LoginResponse = { ok: true; admin: { id: string; email: string } };
 
 export default function AdminLogin() {
-  const { updateState, resetTo, showToast } = useStore();
+  const { resetTo, showToast } = useStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email.trim() === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-      updateState((draft) => {
-        draft.isAdminLoggedIn = true;
+    setError("");
+    setBusy(true);
+    try {
+      const res = await api<LoginResponse>("/admin/login", {
+        method: "POST",
+        body: { email, password },
       });
+      /* cache the session so the guard paints instantly on the next route */
+      try {
+        window.localStorage.setItem(
+          "sv_admin_cache:admin_me",
+          JSON.stringify({ ok: true, admin: res.admin })
+        );
+      } catch {
+        /* ignore */
+      }
       resetTo("admin-dashboard");
       showToast("Welcome back, BENEFIX Admin", "success");
-    } else {
-      setError("Invalid administrator email or password.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sign-in failed. Please try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -83,10 +98,11 @@ export default function AdminLogin() {
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light active:scale-[0.99] text-white text-sm font-bold shadow-lg shadow-navy/20 transition flex items-center justify-center gap-2"
+            disabled={busy}
+            className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light active:scale-[0.99] text-white text-sm font-bold shadow-lg shadow-navy/20 transition flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            <span>Access Admin Dashboard</span>
-            <ArrowRight className="w-4 h-4" />
+            <span>{busy ? "Signing in…" : "Access Admin Dashboard"}</span>
+            {!busy ? <ArrowRight className="w-4 h-4" /> : null}
           </button>
         </form>
 
@@ -99,7 +115,7 @@ export default function AdminLogin() {
   );
 }
 
-/* "Reset Demo Data" is available on the login screen too (resetDemoData in the original). */
+/* "Reset Demo Data" restores the demo modules (events, support, salary…). */
 function ResetDemoButton() {
   const { updateState, rerender, showToast } = useStore();
   return (

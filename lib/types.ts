@@ -153,6 +153,7 @@ export type ViewName =
   | "admin-login"
   | "admin-dashboard"
   | "package-module"
+  | "package-edit"
   | "users-list"
   | "user-info"
   | "user-refer-level"

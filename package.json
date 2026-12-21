@@ -2,13 +2,14 @@
   "name": "benefix-admin",
   "version": "2.6.0",
   "private": true,
-  "description": "BENEFIX Admin & User Portal — pixel-perfect Next.js (App Router) conversion of admin-2026.html: Tailwind CSS (compiled, no CDN), self-hosted fonts, lucide-react icons, static export for Cloudflare Pages.",
+  "description": "BENEFIX Admin & User Portal \u2014 pixel-perfect Next.js (App Router) conversion of admin-2026.html: Tailwind CSS (compiled, no CDN), self-hosted fonts, lucide-react icons, static export for Cloudflare Pages.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "deploy": "npm run build && npx wrangler pages deploy out --project-name benefix-admin"
+    "deploy": "npm run build && npx wrangler pages deploy out --project-name benefix-admin",
+    "api": "node scripts/dev-api.mjs"
   },
   "dependencies": {
     "lucide-react": "0.545.0",

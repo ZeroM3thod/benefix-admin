@@ -1,45 +1,43 @@
 # BENEFIX Admin — Cloudflare Pages Deploy Guide
 
-## 1. Prerequisites
+The admin panel and the user website are **two separate Pages projects / domains** sharing the **same D1 database** (`safevault-db`) and the same backend logic.
 
-- Node.js 20+
-- A Cloudflare account
-- `npm install` completed in this project
-
-## 2. Build
+## 1. Apply the database migrations (once for the whole database)
 
 ```bash
-npm run build
+cd benefix-website      # or benefix-admin — both contain migrations/
+npx wrangler d1 migrations apply safevault-db --remote
 ```
 
-This produces a fully static `out/` directory (HTML + one compiled CSS file + small JS chunks + self-hosted fonts + logo). No server is needed.
+`0002_packages_fd_admin.sql` adds the packages, lock durations, FD orders, member status and admin sessions. D1 tracks applied migrations per database, so running it from either project is safe.
 
-## 3. Deploy (wrangler CLI)
+## 2. Build & deploy the admin panel
 
 ```bash
-npx wrangler login
+npm install
+npm run build
 npx wrangler pages deploy out --project-name benefix-admin
 ```
 
-First deploy creates the Pages project; subsequent runs upload only changed assets.
+`wrangler.toml` already points at `safevault-db` (database_id `737ae5e9-02f5-4177-b5d5-e6341e35ad91`).
 
-## 4. Deploy (Git integration, alternative)
+## 3. Environment variables (Pages project → Settings → Environment variables)
 
-In Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git:
+| Variable | Required | Value |
+|---|---|---|
+| `SESSION_SECRET` | ✅ | **The same value as the user website project** (sessions live in the same DB) |
+| `ADMIN_EMAIL` | recommended | Admin sign-in email (default `administrator@login.com`) |
+| `ADMIN_PASSWORD` | recommended | Strong password (dev default `SRSBSJ#2026`) |
 
-- Framework preset: **Next.js (static export)** — or "None"
-- Build command: `npm run build`
-- Build output directory: `out`
-- Node version variable: `NODE_VERSION = 20`
+## 4. Verify
 
-## 5. After deploy
-
-1. Open `https://benefix-admin.pages.dev` (or your custom domain).
-2. Sign in with the admin credentials (`administrator@login.com` / `SRSBSJ#2026` — change these in `components/views/AdminLogin.tsx` before going live).
-3. Everything (users, deposits, withdrawals, ranks, events, support teams) persists in the browser `localStorage` (key `benefix_admin_state_v1`). "Reset Demo Data" restores the defaults.
+1. Open the admin domain → you land on `/login`.
+2. Sign in → `/dashboard` shows **live numbers** from the database (users, deposits, withdrawals, packages).
+3. `/package-module` → edit a package (rate, amounts, durations, popup photo) → the user site's `/fixed-deposit` + `/scheme-learners?p=<slug>` reflect the change immediately.
+4. `/users` → member profile → adjust balances / set Hold–Suspend → sign-in, transfers and new locks react accordingly.
 
 ## Notes
 
-- The panel is 100% client-side; there is no API/database dependency.
-- When you later connect this panel to the BENEFIX website backend (Cloudflare Functions + D1), replace the `updateState` mutations in `lib/store.tsx` consumers with real API calls — the component tree stays unchanged.
-- Performance: Tailwind is compiled at build time (no CDN compiler), fonts are self-hosted woff2 subsets, icons are tree-shaken from `lucide-react` — first load JS is ~128 kB total, and the CSS ships as one small file.
+- Static export → Cloudflare Pages Functions serve `/api/*` from this same project (`functions/api/[[route]].js`).
+- Both projects must run the same `migrations/` files — keep them in sync when you add migrations.
+- To harden the panel: set a strong `ADMIN_PASSWORD` secret and keep the admin domain private.

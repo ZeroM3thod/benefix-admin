@@ -1,0 +1,27 @@
+# BENEFIX Admin — Cloudflare Pages + D1 configuration
+#
+# Separate Pages project & domain from the user website, but the SAME
+# D1 database (safevault-db) — identical migrations and server logic.
+#
+# Deploy:  npm run build        (writes the static panel to out/)
+#          npx wrangler pages deploy out --project-name benefix-admin
+#
+# Apply migrations (only once for the whole database — running them from
+# either project is fine; D1 tracks applied migrations per database):
+#   npx wrangler d1 migrations apply safevault-db --remote
+#
+# Environment variables (dashboard → Pages → Settings, or
+# `npx wrangler pages secret put ...`):
+#   SESSION_SECRET   (required — the SAME value as the website project)
+#   ADMIN_EMAIL      (admin panel login email)
+#   ADMIN_PASSWORD   (admin panel login password)
+
+name = "benefix-admin"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "out"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "safevault-db"
+database_id = "737ae5e9-02f5-4177-b5d5-e6341e35ad91"
+migrations_dir = "migrations"
