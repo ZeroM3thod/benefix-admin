@@ -1,37 +1,70 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TopAppBar from "@/components/ui/TopAppBar";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
 
-/* --- 5.10b RANK FORM (Add / Edit) --- */
+/* --- 5.10b RANK FORM (Add / Edit) — saved to the database --- */
+type Rank = {
+  id: number;
+  name: string;
+  targetDeposit: number;
+  cashReward: number;
+  monthlySalary: number;
+};
+
+type RanksResponse = { ok: true; items: Rank[] };
+
 export default function SalaryRankForm({ rankId }: { rankId: string | null }) {
-  const { state, updateState, showToast, goBack } = useStore();
-  const existing = rankId ? state.ranks.find((r) => r.id === rankId) || null : null;
+  const { showToast, goBack } = useStore();
+  const ranks = useApi<RanksResponse>("admin_ranks", "/api/admin/ranks");
+  const existing = rankId ? (ranks.data?.items ?? []).find((r) => String(r.id) === rankId) || null : null;
 
-  const [name, setName] = useState(existing?.name ?? "");
-  const [targetDeposit, setTargetDeposit] = useState(existing ? String(existing.targetDeposit) : "");
-  const [cashReward, setCashReward] = useState(existing ? String(existing.cashReward) : "");
-  const [monthlySalary, setMonthlySalary] = useState(existing ? String(existing.monthlySalary) : "");
+  const [name, setName] = useState("");
+  const [targetDeposit, setTargetDeposit] = useState("");
+  const [cashReward, setCashReward] = useState("");
+  const [monthlySalary, setMonthlySalary] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
 
-  const save = (e: React.FormEvent) => {
+  /* Fill the form once the rank data is available. */
+  useEffect(() => {
+    if (!existing || loadedId === rankId) return;
+    setLoadedId(rankId);
+    setName(existing.name);
+    setTargetDeposit(String(existing.targetDeposit));
+    setCashReward(String(existing.cashReward));
+    setMonthlySalary(String(existing.monthlySalary));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing, rankId]);
+
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const data = {
-      name: name.trim(),
-      targetDeposit: Number(targetDeposit),
-      cashReward: Number(cashReward),
-      monthlySalary: Number(monthlySalary),
-    };
-    updateState((draft) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const body = {
+        name: name.trim(),
+        targetDeposit: Number(targetDeposit),
+        cashReward: Number(cashReward),
+        monthlySalary: Number(monthlySalary),
+        active: true,
+      };
       if (existing) {
-        const idx = draft.ranks.findIndex((r) => r.id === existing.id);
-        if (idx !== -1) draft.ranks[idx] = { ...draft.ranks[idx], ...data };
+        await api(`/admin/ranks/${existing.id}`, { method: "PUT", body });
+        showToast("Rank updated", "success");
       } else {
-        draft.ranks.push({ id: "RNK-" + Date.now(), ...data });
+        await api("/admin/ranks", { method: "POST", body });
+        showToast("New rank added", "success");
       }
-    });
-    showToast(existing ? "Rank updated" : "New rank added", "success");
-    goBack();
+      goBack();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save the rank.", "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -93,9 +126,10 @@ export default function SalaryRankForm({ rankId }: { rankId: string | null }) {
 
         <button
           type="submit"
-          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition"
+          disabled={saving}
+          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition disabled:opacity-60"
         >
-          {existing ? "Update Rank" : "Create Rank"}
+          {saving ? "Saving…" : existing ? "Update Rank" : "Create Rank"}
         </button>
       </form>
     </div>

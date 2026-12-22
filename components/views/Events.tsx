@@ -5,19 +5,57 @@ import TopAppBar from "@/components/ui/TopAppBar";
 import { StatusBadge } from "@/components/ui/Badges";
 import EventBanner from "@/components/ui/EventBanner";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
 
-/* --- 5.13 EVENTS & CIRCULARS --- */
+/* --- 5.13 EVENTS & CIRCULARS — real events incl. banner uploads --- */
+type DbEvent = {
+  id: number;
+  title: string;
+  description: string;
+  circularCode: string;
+  startDate: string;
+  status: string;
+  bannerPreset: string;
+  bannerImage: string | null;
+  box1Label: string;
+  box1Value: string;
+  box2Label: string;
+  box2Value: string;
+  active: boolean;
+};
+
+type EventsResponse = { ok: true; items: DbEvent[] };
+
 export default function Events() {
-  const { state, ui, setUi, updateState, rerender, showToast, navigate } = useStore();
+  const { ui, setUi, rerender, showToast, navigate } = useStore();
+  const { data, loading, refresh } = useApi<EventsResponse>("admin_events", "/api/admin/events");
+
+  const mapped = (data?.items ?? []).map((ev) => ({
+    id: String(ev.id),
+    title: ev.title,
+    description: ev.description,
+    circularCode: ev.circularCode,
+    startDate: ev.startDate,
+    status: ev.status,
+    bannerPreset: ev.bannerPreset,
+    bannerImage: ev.bannerImage || "",
+    box1Label: ev.box1Label,
+    box1Value: ev.box1Value,
+    box2Label: ev.box2Label,
+    box2Value: ev.box2Value,
+  }));
 
   const counts = {
-    Ongoing: state.events.filter((e) => e.status === "Ongoing").length,
-    Ended: state.events.filter((e) => e.status === "Ended").length,
+    Ongoing: mapped.filter((e) => e.status === "Ongoing" || e.status === "Upcoming").length,
+    Ended: mapped.filter((e) => e.status === "Ended").length,
   };
-  const list = state.events.filter((e) => e.status === ui.eventTab);
+  const list = mapped.filter((e) =>
+    ui.eventTab === "Ended" ? e.status === "Ended" : e.status === "Ongoing" || e.status === "Upcoming"
+  );
 
   const openEventForm = (eventId: string | null) => {
-    const existing = eventId ? state.events.find((e) => e.id === eventId) || null : null;
+    const existing = eventId ? mapped.find((e) => e.id === eventId) || null : null;
     const draft = existing
       ? { ...existing }
       : {
@@ -25,7 +63,7 @@ export default function Events() {
           title: "",
           description: "",
           circularCode: "CIR-2026-06",
-          startDate: "2026-12-21",
+          startDate: new Date().toISOString().slice(0, 10),
           status: "Ongoing",
           bannerPreset: "navy-blue",
           bannerImage: "",
@@ -35,27 +73,33 @@ export default function Events() {
           box2Value: "120 BDT",
         };
     setUi({ eventFormDraft: draft, pendingDeleteId: null });
-    navigate("event-form", { eventId });
+    navigate("event-form", {});
   };
 
-  const toggleEventStatus = (eventId: string) => {
-    updateState((draft) => {
-      const ev = draft.events.find((x) => x.id === eventId);
-      if (!ev) return;
-      ev.status = ev.status === "Ongoing" ? "Ended" : "Ongoing";
-    });
-    const ev = state.events.find((x) => x.id === eventId);
-    showToast(`Event marked as ${ev?.status === "Ongoing" ? "Ended" : "Ongoing"}`);
-    rerender();
+  const toggleEventStatus = async (evId: string) => {
+    const ev = mapped.find((x) => x.id === evId);
+    if (!ev) return;
+    const newStatus = ev.status === "Ended" ? "Ongoing" : "Ended";
+    try {
+      await api(`/admin/events/${evId}`, { method: "PUT", body: { ...ev, status: newStatus } });
+      showToast(`Event marked as ${newStatus}`);
+      rerender();
+      void refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not update the event.", "error");
+    }
   };
 
-  const deleteEvent = (eventId: string) => {
-    updateState((draft) => {
-      draft.events = draft.events.filter((x) => x.id !== eventId);
-    });
-    setUi({ pendingDeleteId: null });
-    showToast("Event deleted");
-    rerender();
+  const deleteEvent = async (evId: string) => {
+    try {
+      await api(`/admin/events/${evId}`, { method: "DELETE" });
+      setUi({ pendingDeleteId: null });
+      showToast("Event deleted");
+      rerender();
+      void refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete the event.", "error");
+    }
   };
 
   return (
@@ -93,7 +137,11 @@ export default function Events() {
         </div>
 
         <div className="space-y-4">
-          {list.length === 0 ? (
+          {loading && mapped.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center text-xs font-semibold text-slate-400 border border-slate-100">
+              Loading events…
+            </div>
+          ) : list.length === 0 ? (
             <div className="bg-white rounded-2xl p-8 text-center text-xs font-semibold text-slate-400 border border-slate-100">
               No {ui.eventTab.toLowerCase()} events.
             </div>

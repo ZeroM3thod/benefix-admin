@@ -48,6 +48,8 @@ export const onRequest = async (context) => {
     secure: true, // Cloudflare Pages always serves over HTTPS
     adminEmail: env.ADMIN_EMAIL || "administrator@login.com",
     adminPassword: env.ADMIN_PASSWORD || "SRSBSJ#2026",
+    userSiteUrl: env.USER_SITE_URL || "http://localhost:3000",
+    adminSiteUrl: env.ADMIN_SITE_URL || "http://localhost:3001",
   };
 
   const ip =

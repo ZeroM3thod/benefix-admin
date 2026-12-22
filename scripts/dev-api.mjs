@@ -66,6 +66,8 @@ const cfg = {
   secure: false, // http://localhost — no Secure cookie flag
   adminEmail: process.env.ADMIN_EMAIL || "administrator@login.com",
   adminPassword: process.env.ADMIN_PASSWORD || "SRSBSJ#2026",
+  userSiteUrl: process.env.USER_SITE_URL || "http://localhost:3000",
+  adminSiteUrl: process.env.ADMIN_SITE_URL || "http://localhost:3001",
 };
 
 /* ---------------- server ---------------- */

@@ -3,16 +3,44 @@
 import TopAppBar from "@/components/ui/TopAppBar";
 import { StatusBadge, PaymentMethodBadge } from "@/components/ui/Badges";
 import { useStore } from "@/lib/store";
-import { fmtBDT, copyText, getUserById } from "@/lib/helpers";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
+import { fmtBDT, copyText } from "@/lib/helpers";
 import type { TabKey } from "@/lib/uiTypes";
 
-/* --- 5.10c SALARY/CASH APPLICATIONS LIST --- */
+/* --- 5.10c SALARY/CASH APPLICATIONS — real applications from the database --- */
+type App = {
+  id: string;
+  userId: number;
+  rankId: number;
+  rankName: string;
+  appType: string;
+  amount: number;
+  fullName: string;
+  mobile: string;
+  receiveVia: string;
+  accountNumber: string;
+  note: string;
+  status: string;
+  createdAt: string;
+  userName?: string;
+  userPhone?: string;
+  userAccount?: string;
+};
+
+type AppsResponse = { ok: true; items: App[] };
+
 export default function SalaryApps({ type }: { type: "cash" | "monthly" }) {
-  const { state, ui, setUi, updateState, rerender, showToast, navigate } = useStore();
+  const { ui, setUi, rerender, showToast, navigate } = useStore();
 
   const isCash = type === "cash";
   const title = isCash ? "Cash Reward Applications" : "Monthly Salary Applications";
-  const apps = isCash ? state.cashRewardApps : state.monthlySalaryApps;
+  const endpoint = `/api/admin/salary-apps?type=${isCash ? "reward" : "salary"}`;
+  const { data, loading, refresh } = useApi<AppsResponse>(
+    isCash ? "admin_apps_reward" : "admin_apps_salary",
+    endpoint
+  );
+  const apps = data?.items ?? [];
   const activeTab = isCash ? ui.cashRewardTab : ui.salaryAppTab;
 
   const counts = {
@@ -22,24 +50,21 @@ export default function SalaryApps({ type }: { type: "cash" | "monthly" }) {
   };
   const filtered = apps.filter((a) => a.status === activeTab);
 
-  const handleSalaryAppAction = (appId: string, newStatus: "Approved" | "Rejected") => {
-    updateState((draft) => {
-      const list = isCash ? draft.cashRewardApps : draft.monthlySalaryApps;
-      const app = list.find((a) => a.id === appId);
-      if (!app || app.status !== "Pending") return;
-      app.status = newStatus;
-      if (newStatus === "Approved") {
-        const user = draft.users.find((u) => u.id === app.userId);
-        if (user) {
-          user.mainBalance = Number(user.mainBalance) + Number(app.amount);
-        }
-      }
-    });
-    showToast(
-      `Application ${newStatus}${newStatus === "Approved" ? " & Credited" : ""}`,
-      newStatus === "Approved" ? "success" : "info"
-    );
-    rerender();
+  const handleSalaryAppAction = async (appId: string, newStatus: "Approved" | "Rejected") => {
+    try {
+      await api(`/admin/salary-apps/${appId}`, {
+        method: "POST",
+        body: { action: newStatus === "Approved" ? "approve" : "reject", note: "" },
+      });
+      showToast(
+        `Application ${newStatus}${newStatus === "Approved" ? " & Credited" : ""}`,
+        newStatus === "Approved" ? "success" : "info"
+      );
+      rerender();
+      void refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not process the application.", "error");
+    }
   };
 
   return (
@@ -73,28 +98,31 @@ export default function SalaryApps({ type }: { type: "cash" | "monthly" }) {
         </div>
 
         <div className="space-y-3">
-          {filtered.length === 0 ? (
+          {loading && apps.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center text-xs font-semibold text-slate-400 border border-slate-100">
+              Loading applications…
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="bg-white rounded-2xl p-8 text-center text-xs font-semibold text-slate-400 border border-slate-100">
               No {activeTab.toLowerCase()} applications.
             </div>
           ) : (
             filtered.map((app) => {
-              const user = getUserById(state, app.userId) || { name: app.fullName, id: app.userId };
               return (
                 <div key={app.id} className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <button
-                        onClick={() => navigate("user-info", { userId: user.id })}
+                        onClick={() => navigate("user-info", { userId: String(app.userId) })}
                         className="text-sm font-extrabold text-brand hover:underline text-left"
                       >
-                        {user.name}
+                        {app.userName || app.fullName}
                       </button>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-extrabold">
                           {app.rankName}
                         </span>
-                        <span className="text-[11px] text-slate-400 font-medium">{user.id}</span>
+                        <span className="text-[11px] text-slate-400 font-medium">{app.userAccount || app.id}</span>
                       </div>
                     </div>
                     <div className="text-right">

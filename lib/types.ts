@@ -117,7 +117,7 @@ export interface EventItem {
   description: string;
   circularCode: string;
   startDate: string;
-  status: "Ongoing" | "Ended";
+  status: string;
   bannerPreset: string;
   bannerImage: string;
   box1Label: string;

@@ -3,14 +3,16 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { fmtBDT, getUserByPhone, nowFormatted } from "@/lib/helpers";
+import { api } from "@/lib/api";
+import { fmtBDT } from "@/lib/helpers";
 
 /* Cashback modal — the ONLY permitted modal in the entire app
    (openCashbackModal/closeCashbackModal/submitCashbackModal in the original). */
 export default function CashbackModal() {
-  const { cashbackModal, closeCashbackModal, updateState, showToast, state } = useStore();
+  const { cashbackModal, closeCashbackModal, showToast } = useStore();
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setPhone("");
@@ -20,28 +22,38 @@ export default function CashbackModal() {
   if (!cashbackModal) return null;
   const { typeLabel, amount } = cashbackModal;
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const user = getUserByPhone(state, phone);
-    if (!user) {
-      setError(`No BENEFIX member found with phone "${phone}".`);
-      return;
-    }
-    updateState((draft) => {
-      const u = draft.users.find((x) => x.id === user.id);
-      if (u) u.mainBalance = Number(u.mainBalance) + Number(amount);
-      draft.cashbackHistory.unshift({
-        id: "CB-" + Date.now(),
-        type: typeLabel,
-        amount,
-        userId: user.id,
-        userName: user.name,
-        phone: user.phone,
-        dateTime: nowFormatted(),
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      /* find the real member by phone in the shared database */
+      const search = await api<{ ok: true; items: { id: number; phone: string; name: string }[] }>(
+        `/admin/users?search=${encodeURIComponent(phone.trim())}`
+      );
+      const target = (search.items ?? []).find((u) => u.phone === phone.trim());
+      if (!target) {
+        setError(`No BENEFIX member found with phone "${phone}".`);
+        return;
+      }
+      /* Upline Cashback -> 'upline' rule; recharge-type labels -> 'recharge' */
+      const ruleKey = typeLabel.toLowerCase().includes("upline")
+        ? "upline"
+        : typeLabel.toLowerCase().includes("package")
+          ? "package"
+          : "recharge";
+      await api("/admin/cashback/credit", {
+        method: "POST",
+        body: { userId: target.id, ruleKey, amount, note: typeLabel },
       });
-    });
-    closeCashbackModal();
-    showToast(`${fmtBDT(amount)} credited to ${user.name}'s Main Wallet`, "success");
+      closeCashbackModal();
+      showToast(`${fmtBDT(amount)} credited to ${target.name}'s Main Wallet`, "success");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not credit the cashback.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -87,7 +99,8 @@ export default function CashbackModal() {
             </button>
             <button
               type="submit"
-              className="py-2.5 rounded-xl bg-navy text-white text-xs font-bold hover:bg-navy-light"
+              disabled={busy}
+              className="py-2.5 rounded-xl bg-navy text-white text-xs font-bold hover:bg-navy-light disabled:opacity-60"
             >
               Send {amount} BDT
             </button>

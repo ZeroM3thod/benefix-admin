@@ -1,37 +1,69 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Radio, Plus } from "lucide-react";
 import TopAppBar from "@/components/ui/TopAppBar";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
 
-/* --- 5.12 SUPPORT MANAGEMENT PAGE --- */
+/* --- 5.12 SUPPORT MANAGEMENT — real config + teams (shared database) --- */
+type SupportResponse = {
+  ok: true;
+  official: { title: string; btnText: string; url: string };
+  teams: { id: number; name: string; role: string; contact: string; hours: string; active: boolean }[];
+};
+
 export default function SupportManage() {
-  const { state, ui, setUi, updateState, rerender, showToast, navigate } = useStore();
-  const sc = state.supportConfig;
+  const { ui, setUi, rerender, showToast, navigate } = useStore();
+  const support = useApi<SupportResponse>("admin_support", "/api/admin/support");
 
-  const [officialTitle, setOfficialTitle] = useState(sc.officialTitle);
-  const [officialBtnText, setOfficialBtnText] = useState(sc.officialBtnText);
-  const [officialUrl, setOfficialUrl] = useState(sc.officialUrl);
+  const [officialTitle, setOfficialTitle] = useState("");
+  const [officialBtnText, setOfficialBtnText] = useState("");
+  const [officialUrl, setOfficialUrl] = useState("");
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
-  const saveOfficialChannel = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (loaded || !support.data?.ok) return;
+    setLoaded(true);
+    setOfficialTitle(support.data.official.title);
+    setOfficialBtnText(support.data.official.btnText);
+    setOfficialUrl(support.data.official.url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [support.data, loaded]);
+
+  const saveOfficialChannel = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateState((draft) => {
-      draft.supportConfig.officialTitle = officialTitle.trim();
-      draft.supportConfig.officialBtnText = officialBtnText.trim();
-      draft.supportConfig.officialUrl = officialUrl.trim();
-    });
-    showToast("Official channel updated", "success");
+    if (savingCfg) return;
+    setSavingCfg(true);
+    try {
+      await api("/admin/support-config", {
+        method: "PUT",
+        body: { title: officialTitle.trim(), btnText: officialBtnText.trim(), url: officialUrl.trim() },
+      });
+      showToast("Official channel updated", "success");
+      void support.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save the channel.", "error");
+    } finally {
+      setSavingCfg(false);
+    }
   };
 
-  const deleteSupportTeam = (teamId: string) => {
-    updateState((draft) => {
-      draft.supportConfig.teams = draft.supportConfig.teams.filter((t) => t.id !== teamId);
-    });
-    setUi({ pendingDeleteId: null });
-    showToast("Support team deleted");
-    rerender();
+  const deleteSupportTeam = async (teamId: number) => {
+    try {
+      await api(`/admin/support-agents/${teamId}`, { method: "DELETE" });
+      setUi({ pendingDeleteId: null });
+      showToast("Support team deleted");
+      rerender();
+      void support.refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete the team.", "error");
+    }
   };
+
+  const teams = support.data?.teams ?? [];
 
   return (
     <div className="pb-10 animate-view">
@@ -84,8 +116,12 @@ export default function SupportManage() {
             </div>
           </div>
 
-          <button type="submit" className="w-full py-2.5 rounded-xl bg-navy hover:bg-navy-light text-white text-xs font-bold transition">
-            Save Channel Banner
+          <button
+            type="submit"
+            disabled={savingCfg}
+            className="w-full py-2.5 rounded-xl bg-navy hover:bg-navy-light text-white text-xs font-bold transition disabled:opacity-60"
+          >
+            {savingCfg ? "Saving…" : "Save Channel Banner"}
           </button>
         </form>
 
@@ -103,48 +139,58 @@ export default function SupportManage() {
           </div>
 
           <div className="space-y-2.5">
-            {sc.teams.map((t) => {
-              const confirmDel = ui.pendingDeleteId === t.id;
-              return (
-                <div key={t.id} className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-navy">{t.name}</h3>
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        {t.role} • {t.hours}
-                      </p>
-                      <p className="text-[11px] text-brand font-semibold mt-1 break-all">{t.contact}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => navigate("support-team-form", { teamId: t.id })}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-bold text-navy hover:bg-slate-200"
-                      >
-                        Edit
-                      </button>
-                      {confirmDel ? (
+            {support.loading && teams.length === 0 ? (
+              <div className="bg-white rounded-2xl p-8 text-center text-xs font-semibold text-slate-400 border border-slate-100">
+                Loading teams…
+              </div>
+            ) : teams.length === 0 ? (
+              <div className="bg-white rounded-2xl p-8 text-center text-xs font-semibold text-slate-400 border border-slate-100">
+                No support teams yet.
+              </div>
+            ) : (
+              teams.map((t) => {
+                const confirmDel = ui.pendingDeleteId === String(t.id);
+                return (
+                  <div key={t.id} className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-navy">{t.name}</h3>
+                        <p className="text-[11px] text-slate-500 font-medium">
+                          {t.role} • {t.hours}
+                        </p>
+                        <p className="text-[11px] text-brand font-semibold mt-1 break-all">{t.contact}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
-                          onClick={() => deleteSupportTeam(t.id)}
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold"
+                          onClick={() => navigate("support-team-form", { id: String(t.id) })}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-bold text-navy hover:bg-slate-200"
                         >
-                          Confirm?
+                          Edit
                         </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setUi({ pendingDeleteId: t.id });
-                            rerender();
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100"
-                        >
-                          Delete
-                        </button>
-                      )}
+                        {confirmDel ? (
+                          <button
+                            onClick={() => deleteSupportTeam(t.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold"
+                          >
+                            Confirm?
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setUi({ pendingDeleteId: String(t.id) });
+                              rerender();
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       </div>

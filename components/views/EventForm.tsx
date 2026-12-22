@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import TopAppBar from "@/components/ui/TopAppBar";
 import { useStore } from "@/lib/store";
+import { api } from "@/lib/api";
+import { downscaleImage } from "@/lib/imageDownscale";
 import { BANNER_PRESETS } from "@/lib/data";
-import type { EventFormDraft, EventItem } from "@/lib/types";
+import type { EventFormDraft } from "@/lib/types";
 
 /* --- 5.13b EVENT FORM (Add / Edit, with banner upload / presets) --- */
 export default function EventForm() {
@@ -32,31 +34,51 @@ export default function EventForm() {
     if (fileRef.current) fileRef.current.value = "";
   };
 
-  const handleImageUpload = (file: File | undefined) => {
+  const [saving, setSaving] = useState(false);
+
+  /* Banner photos are downscaled client-side so the data URL fits the DB. */
+  const handleImageUpload = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      patch({ bannerImage: String(ev.target?.result ?? "") });
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await downscaleImage(file, 1000, 0.82);
+      patch({ bannerImage: dataUrl });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not process the image.", "error");
+    }
   };
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const draft = d;
-    updateState((state) => {
-      if (draft.id) {
-        const idx = state.events.findIndex((ev) => ev.id === draft.id);
-        if (idx !== -1) {
-          const prev = state.events[idx];
-          state.events[idx] = { ...draft, status: prev.status } as EventItem;
-        }
+    if (saving) return;
+    setSaving(true);
+    try {
+      const body = {
+        title: d.title,
+        description: d.description,
+        circularCode: d.circularCode,
+        startDate: d.startDate,
+        status: d.status || "Ongoing",
+        bannerPreset: d.bannerPreset,
+        bannerImage: d.bannerImage || "",
+        box1Label: d.box1Label,
+        box1Value: d.box1Value,
+        box2Label: d.box2Label,
+        box2Value: d.box2Value,
+        active: true,
+      };
+      if (d.id) {
+        await api(`/admin/events/${d.id}`, { method: "PUT", body });
+        showToast("Event updated", "success");
       } else {
-        state.events.unshift({ ...draft, id: "EVT-" + Date.now(), status: "Ongoing" } as EventItem);
+        await api("/admin/events", { method: "POST", body });
+        showToast("New event published", "success");
       }
-    });
-    showToast(draft.id ? "Event updated" : "New event published", "success");
-    goBack();
+      goBack();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save the event.", "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -217,9 +239,10 @@ export default function EventForm() {
 
         <button
           type="submit"
-          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition"
+          disabled={saving}
+          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition disabled:opacity-60"
         >
-          {d.id ? "Update Event" : "Publish Event"}
+          {saving ? "Saving…" : d.id ? "Update Event" : "Publish Event"}
         </button>
       </form>
     </div>

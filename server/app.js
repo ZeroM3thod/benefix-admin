@@ -42,6 +42,42 @@ import {
   handleAdminPackageDelete,
   adminGuard,
 } from "./logic.js";
+import {
+  handleWithdrawConfig,
+  handleWithdrawRequest,
+  handleWithdrawWalletAdd,
+  handleWithdrawWalletDelete,
+  handleSalaryInfo,
+  handleSalaryApply,
+  handleTeamInfo,
+  handleCashbackRead,
+  handleEventsList,
+  handleSupportInfo,
+  handleImpersonateClaim,
+  handleAdminWithdrawals,
+  handleAdminWithdrawalAction,
+  handleAdminSettings,
+  handleAdminSettingsSave,
+  handleAdminRanks,
+  handleAdminRankCreate,
+  handleAdminRankUpdate,
+  handleAdminRankDelete,
+  handleAdminSalaryApps,
+  handleAdminSalaryAppAction,
+  handleAdminCashback,
+  handleAdminCashbackRuleSave,
+  handleAdminCashbackCredit,
+  handleAdminSupport,
+  handleAdminSupportConfigSave,
+  handleAdminAgentCreate,
+  handleAdminAgentUpdate,
+  handleAdminAgentDelete,
+  handleAdminEvents,
+  handleAdminEventCreate,
+  handleAdminEventUpdate,
+  handleAdminEventDelete,
+  handleAdminImpersonate,
+} from "./modules.js";
 import { sha256Hex } from "./crypto.js";
 
 const SESSION_COOKIE = "sv_session";
@@ -62,7 +98,7 @@ async function resolveSession(db, request) {
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const row = await db.get(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.*, s.impersonated AS __impersonated FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
     tokenHash,
     Date.now()
@@ -147,6 +183,17 @@ export async function handleApi(request, ctx) {
       return await handleReferralCheck({ ...ctx, url });
     }
 
+    /* public: events, support teams, impersonation token claim */
+    if (method === "GET" && path === "/events") {
+      return await handleEventsList({ ...ctx, url });
+    }
+    if (method === "GET" && path === "/support") {
+      return await handleSupportInfo({ ...ctx, url });
+    }
+    if (method === "POST" && path === "/impersonate/claim") {
+      return await handleImpersonateClaim({ ...ctx, body, url });
+    }
+
     /* ---------------- authenticated routes ---------------- */
     if (
       path === "/auth/signout" ||
@@ -156,7 +203,15 @@ export async function handleApi(request, ctx) {
       path === "/wallet/transfer" ||
       path === "/auth/change-password" ||
       path === "/fd" ||
-      path === "/fd/lock"
+      path === "/fd/lock" ||
+      path === "/withdraw/config" ||
+      path === "/withdraw/request" ||
+      path === "/withdraw/wallets" ||
+      path === "/salary" ||
+      path === "/salary/apply" ||
+      path === "/team" ||
+      path === "/cashback/read" ||
+      /^\/withdraw\/wallets\/\d+$/.test(path)
     ) {
       const session = await resolveSession(ctx.db, request);
       if (!session) {
@@ -199,6 +254,31 @@ export async function handleApi(request, ctx) {
       if (method === "POST" && path === "/fd/lock") {
         return await handleFdLock({ ...ctx, session, body, url });
       }
+      if (method === "GET" && path === "/withdraw/config") {
+        return await handleWithdrawConfig({ ...ctx, session, url });
+      }
+      if (method === "POST" && path === "/withdraw/request") {
+        return await handleWithdrawRequest({ ...ctx, session, body, url });
+      }
+      if (method === "POST" && path === "/withdraw/wallets") {
+        return await handleWithdrawWalletAdd({ ...ctx, session, body, url });
+      }
+      const walletDelMatch = path.match(/^\/withdraw\/wallets\/(\d+)$/);
+      if (method === "DELETE" && walletDelMatch) {
+        return await handleWithdrawWalletDelete({ ...ctx, session, id: walletDelMatch[1] });
+      }
+      if (method === "GET" && path === "/salary") {
+        return await handleSalaryInfo({ ...ctx, session, url });
+      }
+      if (method === "POST" && path === "/salary/apply") {
+        return await handleSalaryApply({ ...ctx, session, body, url });
+      }
+      if (method === "GET" && path === "/team") {
+        return await handleTeamInfo({ ...ctx, session, url });
+      }
+      if (method === "POST" && path === "/cashback/read") {
+        return await handleCashbackRead({ ...ctx, session, body, url });
+      }
     }
 
     /* ---------------- admin panel routes (same database) ---------------- */
@@ -225,6 +305,89 @@ export async function handleApi(request, ctx) {
       }
       if (method === "GET" && path === "/admin/orders") {
         return await handleAdminOrders({ ...ctx, admin, url });
+      }
+      if (method === "GET" && path === "/admin/withdrawals") {
+        return await handleAdminWithdrawals({ ...ctx, admin, url });
+      }
+      if (method === "GET" && path === "/admin/settings") {
+        return await handleAdminSettings({ ...ctx, admin });
+      }
+      if (method === "PUT" && path === "/admin/settings") {
+        return await handleAdminSettingsSave({ ...ctx, admin, body });
+      }
+      if (method === "GET" && path === "/admin/ranks") {
+        return await handleAdminRanks({ ...ctx, admin });
+      }
+      if (method === "POST" && path === "/admin/ranks") {
+        return await handleAdminRankCreate({ ...ctx, admin, body });
+      }
+      if (method === "GET" && path === "/admin/salary-apps") {
+        return await handleAdminSalaryApps({ ...ctx, admin, url });
+      }
+      if (method === "GET" && path === "/admin/cashback") {
+        return await handleAdminCashback({ ...ctx, admin, url });
+      }
+      if (method === "POST" && path === "/admin/cashback/credit") {
+        return await handleAdminCashbackCredit({ ...ctx, admin, body });
+      }
+      if (method === "GET" && path === "/admin/support") {
+        return await handleAdminSupport({ ...ctx, admin });
+      }
+      if (method === "PUT" && path === "/admin/support-config") {
+        return await handleAdminSupportConfigSave({ ...ctx, admin, body });
+      }
+      if (method === "POST" && path === "/admin/support-agents") {
+        return await handleAdminAgentCreate({ ...ctx, admin, body });
+      }
+      if (method === "GET" && path === "/admin/events") {
+        return await handleAdminEvents({ ...ctx, admin });
+      }
+      if (method === "POST" && path === "/admin/events") {
+        return await handleAdminEventCreate({ ...ctx, admin, body });
+      }
+
+      const wdrMatch = path.match(/^\/admin\/withdrawals\/([A-Za-z0-9-]+)$/);
+      if (wdrMatch && method === "POST") {
+        return await handleAdminWithdrawalAction({ ...ctx, admin, id: wdrMatch[1], body });
+      }
+      const rankMatch = path.match(/^\/admin\/ranks\/(\d+)$/);
+      if (rankMatch) {
+        if (method === "PUT" || method === "PATCH") {
+          return await handleAdminRankUpdate({ ...ctx, admin, id: rankMatch[1], body });
+        }
+        if (method === "DELETE") {
+          return await handleAdminRankDelete({ ...ctx, admin, id: rankMatch[1] });
+        }
+      }
+      const salAppMatch = path.match(/^\/admin\/salary-apps\/([A-Za-z0-9-]+)$/);
+      if (salAppMatch && method === "POST") {
+        return await handleAdminSalaryAppAction({ ...ctx, admin, id: salAppMatch[1], body });
+      }
+      const cbRuleMatch = path.match(/^\/admin\/cashback-rules\/([a-z]+)$/);
+      if (cbRuleMatch && (method === "PUT" || method === "PATCH")) {
+        return await handleAdminCashbackRuleSave({ ...ctx, admin, key: cbRuleMatch[1], body });
+      }
+      const agentMatch = path.match(/^\/admin\/support-agents\/(\d+)$/);
+      if (agentMatch) {
+        if (method === "PUT" || method === "PATCH") {
+          return await handleAdminAgentUpdate({ ...ctx, admin, id: agentMatch[1], body });
+        }
+        if (method === "DELETE") {
+          return await handleAdminAgentDelete({ ...ctx, admin, id: agentMatch[1] });
+        }
+      }
+      const eventMatch = path.match(/^\/admin\/events\/(\d+)$/);
+      if (eventMatch) {
+        if (method === "PUT" || method === "PATCH") {
+          return await handleAdminEventUpdate({ ...ctx, admin, id: eventMatch[1], body });
+        }
+        if (method === "DELETE") {
+          return await handleAdminEventDelete({ ...ctx, admin, id: eventMatch[1] });
+        }
+      }
+      const impMatch = path.match(/^\/admin\/impersonate\/(\d+)$/);
+      if (impMatch && method === "POST") {
+        return await handleAdminImpersonate({ ...ctx, admin, id: impMatch[1] });
       }
       if (method === "GET" && path === "/admin/packages") {
         return await handleAdminPackages({ ...ctx, admin });

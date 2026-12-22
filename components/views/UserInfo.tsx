@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   Smartphone,
   UserPlus,
@@ -124,7 +124,28 @@ export default function UserInfo({ userId }: { userId: string }) {
     }
   };
 
-  const enterImpersonation = () => {
+  /* "View as Login" — mints a one-time token and auto-logs-in as this
+     member on the USER site (full account access, see & do everything). */
+  const [impBusy, setImpBusy] = useState(false);
+  const enterImpersonation = async () => {
+    if (impBusy) return;
+    setImpBusy(true);
+    try {
+      const { api } = await import("@/lib/api");
+      const res = await api<{ ok: true; claimUrl: string }>(`/admin/impersonate/${user.id}`, {
+        method: "POST",
+      });
+      window.open(res.claimUrl, "_blank");
+      showToast("Opening the member account on the user site…", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not start impersonation.", "error");
+    } finally {
+      setImpBusy(false);
+    }
+  };
+
+  /* Optional in-panel preview of the member app (no login). */
+  const openPanelPreview = () => {
     navigate("user-app", { userId: String(user.id) });
   };
 
@@ -157,13 +178,20 @@ export default function UserInfo({ userId }: { userId: string }) {
             <StatusBadge status={user.status} />
           </div>
 
-          {/* View as Login Button */}
+          {/* View as Login Button — real session on the user site */}
           <button
             onClick={enterImpersonation}
-            className="mt-4 w-full py-3 rounded-xl bg-brand hover:bg-brand-dark active:scale-[0.99] text-white text-xs font-bold shadow-md shadow-brand/20 transition flex items-center justify-center gap-2"
+            disabled={impBusy}
+            className="mt-4 w-full py-3 rounded-xl bg-brand hover:bg-brand-dark active:scale-[0.99] text-white text-xs font-bold shadow-md shadow-brand/20 transition flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <Smartphone className="w-4 h-4" />
-            <span>View as Login (Full User App)</span>
+            <span>{impBusy ? "Preparing session…" : "View as Login (Full User App)"}</span>
+          </button>
+          <button
+            onClick={openPanelPreview}
+            className="mt-2 w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy text-xs font-bold transition"
+          >
+            Open In-Panel Preview
           </button>
         </div>
 

@@ -26,6 +26,7 @@ type Overview = {
   users: { total: number; active: number; hold: number; suspended: number };
   balances: { main: number; fd: number; ref: number };
   totals: { deposit: number; withdraw: number };
+  pending: { withdrawals: number; withdrawAmount: number; salaryApps: number; cashbackTotal: number };
   fd: { activePlans: number; locked: number };
   packages: number;
 };
@@ -40,11 +41,11 @@ export default function AdminDashboard() {
   const totalWithdraw = ov?.totals.withdraw ?? 0;
   const totalActive = ov?.users.active ?? 0;
 
+  /* Deposit module stays on demo data (unchanged by design) — withdrawals
+     and salary applications come from the live database. */
   const pendingDeposits = state.deposits.filter((d) => d.status === "Pending").length;
-  const pendingWithdraws = state.withdrawals.filter((w) => w.status === "Pending").length;
-  const pendingSalary =
-    state.cashRewardApps.filter((a) => a.status === "Pending").length +
-    state.monthlySalaryApps.filter((a) => a.status === "Pending").length;
+  const pendingWithdraws = ov?.pending.withdrawals ?? 0;
+  const pendingSalary = ov?.pending.salaryApps ?? 0;
 
   const navItems = [
     { label: "User", icon: Users, color: "bg-sky-50 text-brand", view: "users-list" as const, badge: totalUsers },

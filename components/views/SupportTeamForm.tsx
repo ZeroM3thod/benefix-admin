@@ -1,37 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TopAppBar from "@/components/ui/TopAppBar";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
 
-/* --- 5.12b SUPPORT TEAM FORM (Add / Edit) --- */
+/* --- 5.12b SUPPORT TEAM FORM — saved to the database --- */
+type SupportResponse = {
+  ok: true;
+  official: { title: string; btnText: string; url: string };
+  teams: { id: number; name: string; role: string; contact: string; hours: string; active: boolean }[];
+};
+
 export default function SupportTeamForm({ teamId }: { teamId: string | null }) {
-  const { state, updateState, showToast, goBack } = useStore();
-  const existing = teamId ? state.supportConfig.teams.find((t) => t.id === teamId) || null : null;
+  const { showToast, goBack } = useStore();
+  const support = useApi<SupportResponse>("admin_support", "/api/admin/support");
+  const existing = teamId ? (support.data?.teams ?? []).find((t) => String(t.id) === teamId) || null : null;
 
-  const [name, setName] = useState(existing?.name ?? "");
-  const [role, setRole] = useState(existing?.role ?? "");
-  const [contact, setContact] = useState(existing?.contact ?? "");
-  const [hours, setHours] = useState(existing?.hours ?? "");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("");
+  const [contact, setContact] = useState("");
+  const [hours, setHours] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
 
-  const save = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!existing || loadedId === teamId) return;
+    setLoadedId(teamId);
+    setName(existing.name);
+    setRole(existing.role);
+    setContact(existing.contact);
+    setHours(existing.hours);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing, teamId]);
+
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const data = {
-      name: name.trim(),
-      role: role.trim(),
-      contact: contact.trim(),
-      hours: hours.trim(),
-    };
-    updateState((draft) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const body = {
+        name: name.trim(),
+        role: role.trim(),
+        contact: contact.trim(),
+        hours: hours.trim(),
+        active: true,
+      };
       if (existing) {
-        const idx = draft.supportConfig.teams.findIndex((t) => t.id === existing.id);
-        if (idx !== -1) draft.supportConfig.teams[idx] = { ...draft.supportConfig.teams[idx], ...data };
+        await api(`/admin/support-agents/${existing.id}`, { method: "PUT", body });
+        showToast("Support team updated", "success");
       } else {
-        draft.supportConfig.teams.push({ id: "SUP-" + Date.now(), ...data });
+        await api("/admin/support-agents", { method: "POST", body });
+        showToast("Support team added", "success");
       }
-    });
-    showToast(existing ? "Support team updated" : "Support team added", "success");
-    goBack();
+      goBack();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save the team.", "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -87,9 +115,10 @@ export default function SupportTeamForm({ teamId }: { teamId: string | null }) {
 
         <button
           type="submit"
-          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition"
+          disabled={saving}
+          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition disabled:opacity-60"
         >
-          {existing ? "Save Team Changes" : "Add Support Team"}
+          {saving ? "Saving…" : existing ? "Save Team Changes" : "Add Support Team"}
         </button>
       </form>
     </div>

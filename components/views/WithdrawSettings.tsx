@@ -1,40 +1,89 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TopAppBar from "@/components/ui/TopAppBar";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
 
-/* --- 5.8b WITHDRAW SETTINGS --- */
+/* --- 5.8b WITHDRAW SETTINGS — live from the database (PUT /api/admin/settings) --- */
+type SettingsResponse = {
+  ok: true;
+  withdraw: {
+    minLimit: number;
+    feePercent: number;
+    startTime: string;
+    endTime: string;
+    activeDays: string[];
+    manualWithdrawEnabled: boolean;
+    scheduleDaysLabel: string;
+    allowedHoursLabel: string;
+    posterLockSeconds: number;
+  };
+  refer: { level1: number; level2: number; level3: number };
+};
+
 export default function WithdrawSettings() {
-  const { state, updateState, showToast, goBack } = useStore();
-  const ws = state.withdrawSettings;
+  const { showToast, goBack } = useStore();
+  const { data } = useApi<SettingsResponse>("admin_settings", "/api/admin/settings");
   const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-  const [enabled, setEnabled] = useState(ws.manualWithdrawEnabled);
-  const [minLimit, setMinLimit] = useState(String(ws.minLimit));
-  const [feePercent, setFeePercent] = useState(String(ws.feePercent));
-  const [startTime, setStartTime] = useState(ws.startTime);
-  const [endTime, setEndTime] = useState(ws.endTime);
-  const [activeDays, setActiveDays] = useState<string[]>(ws.activeDays);
+  const [enabled, setEnabled] = useState(true);
+  const [minLimit, setMinLimit] = useState("500");
+  const [feePercent, setFeePercent] = useState("0");
+  const [startTime, setStartTime] = useState("09:00");
+  const [endTime, setEndTime] = useState("21:00");
+  const [activeDays, setActiveDays] = useState<string[]>(days);
+  const [saving, setSaving] = useState(false);
+
+  /* Fill the form once the real settings arrive. */
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (loaded || !data?.ok) return;
+    setLoaded(true);
+    const w = data.withdraw;
+    setEnabled(w.manualWithdrawEnabled);
+    setMinLimit(String(w.minLimit));
+    setFeePercent(String(w.feePercent));
+    setStartTime(w.startTime);
+    setEndTime(w.endTime);
+    setActiveDays(Array.isArray(w.activeDays) ? w.activeDays : days);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, loaded]);
 
   const toggleDay = (day: string) => {
     setActiveDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
   };
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateState((draft) => {
-      draft.withdrawSettings = {
-        manualWithdrawEnabled: enabled,
-        minLimit: Number(minLimit),
-        feePercent: Number(feePercent),
-        startTime,
-        endTime,
-        activeDays,
-      };
-    });
-    showToast("Withdrawal settings saved", "success");
-    goBack();
+    if (saving || !data?.ok) return;
+    setSaving(true);
+    try {
+      await api("/admin/settings", {
+        method: "PUT",
+        body: {
+          withdraw: {
+            manualWithdrawEnabled: enabled,
+            minLimit: Number(minLimit),
+            feePercent: Number(feePercent),
+            startTime,
+            endTime,
+            activeDays,
+            scheduleDaysLabel: data.withdraw.scheduleDaysLabel,
+            allowedHoursLabel: data.withdraw.allowedHoursLabel,
+            posterLockSeconds: data.withdraw.posterLockSeconds,
+          },
+          refer: data.refer,
+        },
+      });
+      showToast("Withdrawal settings saved", "success");
+      goBack();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save the settings.", "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

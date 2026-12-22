@@ -25,7 +25,7 @@ import {
 /* Limits & constants                                                  */
 /* ------------------------------------------------------------------ */
 
-const LIMITS = {
+export const LIMITS = {
   // OTP (user requirement: max 5 sends per hour per number)
   otpPerPhonePerHour: 5,
   otpPerIpPerHour: 15,
@@ -48,6 +48,9 @@ const LIMITS = {
   resetPerIpPerHour: 10,
   verifyPerIpPerHour: 30,
   fdLockPerUserPerHour: 20,
+  withdrawPerUserPerHour: 5,
+  salaryApplyPerUserPerHour: 10,
+  walletMaxPerUser: 6,
 
   sessionTtlMs: 30 * 24 * 60 * 60 * 1000, // 30 days
   adminSessionTtlMs: 7 * 24 * 60 * 60 * 1000, // 7 days
@@ -60,14 +63,14 @@ const COOKIE_NAME = "sv_session";
 const ADMIN_COOKIE_NAME = "sv_admin_session";
 const ADMIN_EMAIL_DEFAULT = "administrator@login.com";
 const ADMIN_PASSWORD_DEFAULT = "SRSBSJ#2026"; // dev default — set ADMIN_PASSWORD secret in production
-const HOUR = 60 * 60 * 1000;
+export const HOUR = 60 * 60 * 1000;
 const M15 = 15 * 60 * 1000;
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
 
-function json(data, status = 200, headers = {}) {
+export function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
@@ -78,16 +81,16 @@ function json(data, status = 200, headers = {}) {
   });
 }
 
-function ok(data = {}, headers = {}) {
+export function ok(data = {}, headers = {}) {
   return json({ ok: true, ...data }, 200, headers);
 }
 
-function fail(status, code, message, extra = {}) {
+export function fail(status, code, message, extra = {}) {
   return json({ ok: false, error: code, message, ...extra }, status);
 }
 
 /** Fixed-window rate limiter backed by the rate_limits table. */
-async function hitRate(db, key, max, windowMs) {
+export async function hitRate(db, key, max, windowMs) {
   const now = Date.now();
   const row = await db.get(
     "SELECT window_start, count FROM rate_limits WHERE key = ?",
@@ -158,7 +161,7 @@ function parseCookies(header) {
   return out;
 }
 
-function sessionCookie(token, secure, maxAgeSec) {
+export function sessionCookie(token, secure, maxAgeSec) {
   const flags = [
     `${COOKIE_NAME}=${token}`,
     "Path=/",
@@ -198,7 +201,7 @@ async function getSessionUser(db, cfg, request) {
   return row;
 }
 
-function publicUser(user) {
+export function publicUser(user) {
   return {
     accountId: user.account_id,
     name: user.name,
@@ -646,7 +649,26 @@ export async function handleMe({ db, session }) {
   const user = await db.get("SELECT * FROM users WHERE id = ?", session.id);
   if (!user) return fail(401, "unauthorized", "Please sign in to continue.");
   const totals = await totalsFor(db, session.id);
-  return ok({ user: { ...publicUser(user), totals } });
+  /* Unread cashback payment → the member app shows the cashback popup once. */
+  let cashbackPopup = null;
+  const cbRow = await db.get(
+    `SELECT id, type_label, amount, source, created_at FROM cashback_payments
+     WHERE user_id = ? AND read = 0 ORDER BY created_at DESC, id DESC LIMIT 1`,
+    session.id
+  );
+  if (cbRow) {
+    cashbackPopup = {
+      id: cbRow.id,
+      typeLabel: cbRow.type_label,
+      amount: Number(cbRow.amount),
+      source: cbRow.source || "",
+      createdAt: cbRow.created_at,
+    };
+  }
+  return ok({
+    user: { ...publicUser(user), totals, impersonated: Number(session.__impersonated) === 1 },
+    cashbackPopup,
+  });
 }
 
 /**
@@ -939,11 +961,23 @@ export async function handleFdSummary({ db, session }) {
      WHERE user_id = ? AND type = 'fd_profit' AND status = 'completed'`,
     session.id
   );
+  const items = [];
+  for (const row of orders) {
+    const out = orderRow(row);
+    const earned = await db.get(
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM transactions
+       WHERE user_id = ? AND type = 'fd_profit' AND status = 'completed'
+         AND json_extract(meta, '$.order') = ?`,
+      session.id, out.id
+    );
+    out.earned = Number(earned?.total ?? 0);
+    items.push(out);
+  }
   return ok({
     totalLocked: Number(user.fd_balance) || 0,
     activePlans: orders.length,
     totalEarned: Number(earnedRow?.total ?? 0),
-    orders: orders.map(orderRow),
+    orders: items,
   });
 }
 
@@ -1096,6 +1130,45 @@ export async function handleFdLock({ db, cfg, session, body }) {
     txnId, session.id, rounded, JSON.stringify(meta), nowIso
   );
 
+  /* Package Buying Cashback — auto-credited on every successful lock when
+     the admin-configured rule is active (percent of the locked amount). */
+  let cashback = null;
+  const cbRule = await db.get(
+    "SELECT * FROM cashback_rules WHERE key = 'package' AND active = 1"
+  );
+  if (cbRule && Number(cbRule.percent) > 0 && rounded >= Number(cbRule.min_amount ?? 0)) {
+    let cash = (rounded * Number(cbRule.percent)) / 100;
+    const cap = Number(cbRule.max_cashback ?? 0);
+    if (cap > 0) cash = Math.min(cash, cap);
+    cash = Math.round(cash * 100) / 100;
+    if (cash > 0) {
+      await db.run(
+        "UPDATE users SET main_balance = main_balance + ? WHERE id = ?",
+        cash, session.id
+      );
+      const cbFresh = await db.get(
+        "SELECT main_balance, fd_balance, ref_balance FROM users WHERE id = ?",
+        session.id
+      );
+      after.main = Number(cbFresh.main_balance);
+      const cbId = "CB-" + randomOrderId();
+      await db.run(
+        `INSERT INTO cashback_payments (id, user_id, rule_key, type_label, amount, source, read, created_at)
+         VALUES (?, ?, 'package', ?, ?, ?, 0, ?)`,
+        cbId, session.id, String(cbRule.label ?? "Package Buying Cashback"), cash, orderId, nowIso
+      );
+      const cbTxnId = randomTxnId();
+      await db.run(
+        `INSERT INTO transactions (id, user_id, type, amount, status, meta, created_at)
+         VALUES (?, ?, 'cashback', ?, 'completed', ?, ?)`,
+        cbTxnId, session.id, cash,
+        JSON.stringify({ cashbackId: cbId, source: orderId, label: cbRule.label }),
+        nowIso
+      );
+      cashback = { id: cbId, typeLabel: String(cbRule.label ?? "Package Buying Cashback"), amount: cash };
+    }
+  }
+
   return ok({
     order: {
       id: orderId,
@@ -1109,6 +1182,7 @@ export async function handleFdLock({ db, cfg, session, body }) {
       maturityAt,
     },
     wallets: after,
+    cashback,
   });
 }
 
@@ -1168,7 +1242,7 @@ export async function adminGuard(db, request, cfg) {  const admin = await resolv
   return { response: null, admin };
 }
 
-async function audit(db, adminId, action, detail) {
+export async function audit(db, adminId, action, detail) {
   await db.run(
     "INSERT INTO admin_audit (admin_id, action, detail, created_at) VALUES (?, ?, ?, ?)",
     String(adminId ?? "root"), action,
@@ -1252,7 +1326,21 @@ export async function handleAdminOverview({ db }) {
   const pkgRow = await db.get(
     "SELECT COUNT(*) AS total FROM packages WHERE active = 1"
   );
+  const pendRow = await db.get(
+    `SELECT
+       (SELECT COUNT(*) FROM withdrawal_requests WHERE status = 'Pending') AS withdrawals,
+       (SELECT COUNT(*) FROM salary_applications WHERE status = 'Pending') AS salaryApps,
+       (SELECT COALESCE(SUM(requested_amount), 0) FROM withdrawal_requests WHERE status = 'Pending') AS withdrawAmount,
+       (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'cashback' AND status = 'completed') AS cashbackTotal
+     `
+  );
   return ok({
+    pending: {
+      withdrawals: Number(pendRow?.withdrawals ?? 0),
+      withdrawAmount: Number(pendRow?.withdrawAmount ?? 0),
+      salaryApps: Number(pendRow?.salaryApps ?? 0),
+      cashbackTotal: Number(pendRow?.cashbackTotal ?? 0),
+    },
     users: {
       total: Number(usersRow?.total ?? 0),
       active: Number(usersRow?.active ?? 0),
@@ -1294,7 +1382,7 @@ function adminUserRow(row) {
   };
 }
 
-const USERS_LIST_SQL = `
+export const USERS_LIST_SQL = `
   SELECT u.id, u.account_id, u.name, u.phone, u.status, u.avatar, u.referred_by,
          u.main_balance, u.fd_balance, u.ref_balance, u.created_at,
          COALESCE(d.total, 0) AS total_deposit,

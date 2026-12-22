@@ -1,29 +1,67 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
 import TopAppBar from "@/components/ui/TopAppBar";
 import { useStore } from "@/lib/store";
+import { useApi } from "@/lib/useApi";
+import { api } from "@/lib/api";
 
-/* --- 5.9 REFER TEAM COMMISSION PAGE --- */
+/* --- 5.9 REFER TEAM COMMISSION — live rates from the database --- */
+type SettingsResponse = {
+  ok: true;
+  withdraw: {
+    minLimit: number;
+    feePercent: number;
+    startTime: string;
+    endTime: string;
+    activeDays: string[];
+    manualWithdrawEnabled: boolean;
+    scheduleDaysLabel: string;
+    allowedHoursLabel: string;
+    posterLockSeconds: number;
+  };
+  refer: { level1: number; level2: number; level3: number };
+};
+
 export default function ReferCommission() {
-  const { state, updateState, showToast } = useStore();
-  const rc = state.referCommission;
+  const { showToast } = useStore();
+  const { data, refresh } = useApi<SettingsResponse>("admin_settings", "/api/admin/settings");
 
-  const [level1, setLevel1] = useState(String(rc.level1));
-  const [level2, setLevel2] = useState(String(rc.level2));
-  const [level3, setLevel3] = useState(String(rc.level3));
+  const [level1, setLevel1] = useState("8");
+  const [level2, setLevel2] = useState("3");
+  const [level3, setLevel3] = useState("1");
+  const [saving, setSaving] = useState(false);
 
-  const save = (e: React.FormEvent) => {
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (loaded || !data?.ok) return;
+    setLoaded(true);
+    setLevel1(String(data.refer.level1));
+    setLevel2(String(data.refer.level2));
+    setLevel3(String(data.refer.level3));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, loaded]);
+
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateState((draft) => {
-      draft.referCommission = {
-        level1: Number(level1),
-        level2: Number(level2),
-        level3: Number(level3),
-      };
-    });
-    showToast("Referral commission rates updated", "success");
+    if (saving || !data?.ok) return;
+    setSaving(true);
+    try {
+      await api("/admin/settings", {
+        method: "PUT",
+        body: {
+          withdraw: data.withdraw,
+          refer: { level1: Number(level1), level2: Number(level2), level3: Number(level3) },
+        },
+      });
+      showToast("Referral commission rates updated", "success");
+      void refresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save the rates.", "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -86,9 +124,10 @@ export default function ReferCommission() {
 
         <button
           type="submit"
-          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition"
+          disabled={saving}
+          className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-white text-sm font-bold shadow-lg shadow-navy/20 transition disabled:opacity-60"
         >
-          Save Commission Rates
+          {saving ? "Saving…" : "Save Commission Rates"}
         </button>
       </form>
     </div>

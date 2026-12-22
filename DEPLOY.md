@@ -9,7 +9,7 @@ cd benefix-website      # or benefix-admin — both contain migrations/
 npx wrangler d1 migrations apply safevault-db --remote
 ```
 
-`0002_packages_fd_admin.sql` adds the packages, lock durations, FD orders, member status and admin sessions. D1 tracks applied migrations per database, so running it from either project is safe.
+`0002_packages_fd_admin.sql` + `0003_backend_modules.sql` add packages, FD orders, withdrawals, payout wallets, settings, salary, cashback, support teams, events (banner upload) and impersonation. D1 tracks applied migrations per database, so running them from either project is safe.
 
 ## 2. Build & deploy the admin panel
 
@@ -28,6 +28,8 @@ npx wrangler pages deploy out --project-name benefix-admin
 | `SESSION_SECRET` | ✅ | **The same value as the user website project** (sessions live in the same DB) |
 | `ADMIN_EMAIL` | recommended | Admin sign-in email (default `administrator@login.com`) |
 | `ADMIN_PASSWORD` | recommended | Strong password (dev default `SRSBSJ#2026`) |
+| `USER_SITE_URL` | recommended | e.g. `https://your-user-domain` — target of the “View as Login” redirect |
+| `ADMIN_SITE_URL` | optional | admin panel URL, used as the return target after impersonation |
 
 ## 4. Verify
 
